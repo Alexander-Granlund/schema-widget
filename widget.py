@@ -48,8 +48,10 @@ class Lapp:
         self.trad = ThreadPoolExecutor(max_workers=1)
         self.timer = None
         self.rita()
-        self.root.update()  # fönstret måste finnas innan Windows kan flytta det bakåt
-        lagg_pa_skrivbordet(self.root)
+        self.root.update()  # fönstret måste finnas innan Windows kan ändra det
+        self.fonster = int(self.root.wm_frame(), 16)  # Windows eget nummer på fönstret
+        satt_fonsterstil(self.fonster)
+        self.hall_pa_skrivbordet()
         self.uppdatera()
 
     def rita(self):
@@ -110,7 +112,6 @@ class Lapp:
 
     def slapp(self, _):
         POSITION_FIL.write_text(f"{self.root.winfo_x()} {self.root.winfo_y()}")
-        self.root.lower()
 
     def aterstall_position(self):
         try:
@@ -127,7 +128,10 @@ class Lapp:
 
     def visa_meny(self, klick):
         self.meny.tk_popup(klick.x_root, klick.y_root)
-        self.root.lower()
+
+    def hall_pa_skrivbordet(self):
+        lagg_ovanfor_skrivbordet(self.fonster)
+        self.root.after(500, self.hall_pa_skrivbordet)
 
     # ---------- Uppdatering ----------
 
@@ -151,25 +155,35 @@ class Lapp:
 
 # ---------- Bakom andra fönster, men kvar vid Win+D ----------
 
-def lagg_pa_skrivbordet(root):
-    """Gör skrivbordet ("Progman") till lappens ägare.
+user32 = ctypes.windll.user32
+user32.FindWindowW.restype = user32.GetWindow.restype = wintypes.HWND
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
 
-    Windows håller alltid ett ägt fönster ovanför sin ägare. När Win+D lyfter fram
-    skrivbordet följer lappen därför med, trots att den annars ligger längst bak.
+
+def lagg_ovanfor_skrivbordet(fonster):
+    """Ser till att lappen ligger precis ovanför skrivbordet ("Progman") i fönsterhögen.
+
+    Normalt ligger skrivbordet underst, och då hamnar lappen bakom alla andra fönster.
+    Win+D lyfter skrivbordet överst, och då följer lappen med upp.
     """
-    user32 = ctypes.windll.user32
-    user32.FindWindowW.restype = wintypes.HWND
-    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
-    AGARE, UTOKAD_STIL = -8, -20
-    VERKTYG, AKTIVERAS_EJ = 0x80, 0x08000000  # inte i Alt+Tab, tar inte fokus vid klick
+    UNDER, OVANFOR = 2, 3
+    ROR_INTE_STORLEK_PLATS_FOKUS = 0x1 | 0x2 | 0x10
+    skrivbord = user32.FindWindowW("Progman", None)
+    if skrivbord and user32.GetWindow(fonster, UNDER) != skrivbord:
+        # Lägg lappen direkt under det fönster som nu ligger närmast ovanför skrivbordet
+        user32.SetWindowPos(fonster, user32.GetWindow(skrivbord, OVANFOR), 0, 0, 0, 0,
+                            ROR_INTE_STORLEK_PLATS_FOKUS)
 
-    fonster = int(root.wm_frame(), 16)
-    user32.SetWindowLongPtrW(fonster, AGARE, user32.FindWindowW("Progman", None))
+
+def satt_fonsterstil(fonster):
+    UTOKAD_STIL, VERKTYG, AKTIVERAS_EJ = -20, 0x80, 0x08000000
+    # Inte i Alt+Tab, och tar inte fokus vid klick
     user32.SetWindowLongPtrW(fonster, UTOKAD_STIL, VERKTYG | AKTIVERAS_EJ)
     HORN, RUNDADE = 33, 2  # Windows 11 ritar själv rundade hörn och skugga
     ctypes.windll.dwmapi.DwmSetWindowAttribute(
         wintypes.HWND(fonster), HORN, ctypes.byref(ctypes.c_int(RUNDADE)), 4)
-    root.lower()  # längst bak
 
 
 # ---------- Starta med Windows ----------
